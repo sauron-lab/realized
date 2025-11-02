@@ -5,12 +5,13 @@
 from __future__ import annotations
 
 import abc
-import re
 import typing
+from collections import NamedTuple
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import Self, ClassVar, TypeVar, Generic
 
+import regex
 from pocketutils import KeyReusedError
 
 from realized._core import Model, NullableInt, NULL_INT
@@ -18,13 +19,38 @@ from realized.biochem.wells import Well
 from realized.errors import RealizedParseError
 
 __all__ = ["WellSet"]
-Coordinate = tuple[int, int]
-CoordinatePair = tuple[Coordinate, Coordinate]
-PATTERN = re.compile(r""" *([A-H]+[0-9]+) *(?:(-|\*|\.{3}) *([A-H]+[0-9]+))? *""")
+REGEX = regex.compile(
+    r""" *([A-H]+[0-9]+) *(?:(-|\*|\.{3}) *([A-H]+[0-9]+))? *""",
+    flags=regex.V1
+)
 W = TypeVar("W", bound=Well)
 
 
+class Coordinate(NamedTuple):
+    row: int
+    col: int
+
+
+class CoordinatePair(NamedTuple):
+    start: Coordinate
+    end: Coordinate
+
+
 def simple_range(a: str, b: str, typ: type[Well]) -> Iterator[W]:
+    """
+    Generates wells in a simple range (same row or same column).
+
+    Args:
+        a: Starting well label.
+        b: Ending well label.
+        typ: Well type.
+
+    Yields:
+        Wells in the specified range.
+
+    Raises:
+        RealizedParseError: If the range is not simple.
+    """
     ar, ac = typ.from_str(a).as_rc
     br, bc = typ.from_str(b).as_rc
     if ar == br:
@@ -32,12 +58,24 @@ def simple_range(a: str, b: str, typ: type[Well]) -> Iterator[W]:
             yield typ.from_rc(ar, c)
     elif ac == bc:
         for r in range(ar, br + 1):
-            yield typ.from_rc(r, ac).as_rc
-    msg = f"{a}-{b} is not a simple range"
-    raise RealizedParseError(msg)
+            yield typ.from_rc(r, ac)
+    else:
+        msg = f"{a}-{b} is not a simple range"
+        raise RealizedParseError(msg)
 
 
 def block_range(a: str, b: str, typ: type[Well]) -> Iterator[W]:
+    """
+    Generates wells in a rectangular block.
+
+    Args:
+        a: Starting well label.
+        b: Ending well label.
+        typ: Well type.
+
+    Yields:
+        Wells in the specified block.
+    """
     ar, ac = typ.from_str(a).as_rc
     br, bc = typ.from_str(b).as_rc
     for r in range(ar, br + 1):
@@ -46,14 +84,28 @@ def block_range(a: str, b: str, typ: type[Well]) -> Iterator[W]:
 
 
 def traversal_range(a: str, b: str, typ: type[Well]) -> Iterator[W]:
-    ai = typ.from_str(a).as_index
-    bi = typ.from_str(b).as_index
+    """
+    Generates wells in a traversal order.
+
+    Args:
+        a: Starting well label.
+        b: Ending well label.
+        typ: Well type.
+
+    Yields:
+        Wells in the specified traversal order.
+    """
+    ai = typ.from_str(a).index
+    bi = typ.from_str(b).index
     for i in range(ai, bi + 1):
         yield typ.from_index(i)
 
 
 @dataclass(slots=True, frozen=True, order=True, init=False)
 class WellSet(Model, Generic[W], metaclass=abc.ABCMeta):
+    """
+    Represents a set of wells in a microplate.
+    """
 
     _original: list[W]
     _sorted: list[W] = field(init=False)
@@ -61,6 +113,15 @@ class WellSet(Model, Generic[W], metaclass=abc.ABCMeta):
     _n_cols: ClassVar[int]
 
     def __init__(self: Self, wells: Sequence[W]) -> None:
+        """
+        Initializes a WellSet with a sequence of wells.
+
+        Args:
+            wells: Sequence of wells.
+
+        Raises:
+            KeyReusedError: If there are duplicate wells.
+        """
         delta = set(self._original).symmetric_difference(set(wells))
         if len(delta) > 0:
             raise KeyReusedError(
@@ -71,17 +132,24 @@ class WellSet(Model, Generic[W], metaclass=abc.ABCMeta):
 
     @classmethod
     def well_type(cls: type[Self]) -> type[W]:
+        """
+        Returns the type of wells in the set.
+        """
         return typing.get_args(cls)[0]
 
     @classmethod
     def from_str(cls: type[Self], v: str) -> Self:
         """
-        Returns the labels from the expression, inclusive.
-        Examples:
-            A01-A10   (sequence in a single row)
-            A01-E01   (sequence in a single column)
-            A01*C01   (a rectangular block)
-            A01...C01 (a traversal of the wells in order)
+        Creates a WellSet from a string representation.
+
+        Args:
+            v: String representation of the well set.
+
+        Returns:
+            A new WellSet instance.
+
+        Raises:
+            RealizedParseError: If the string is not a valid well expression.
         """
         wells = []
         for txt in v.split(","):
@@ -102,6 +170,15 @@ class WellSet(Model, Generic[W], metaclass=abc.ABCMeta):
 
     @property
     def as_str(self: Self) -> str:
+        """
+        Returns the string representation of the well set.
+
+        Example:
+
+          ```python
+
+          ```
+        """
         wells: Self = self._sorted
         if self.is_empty:
             return ""
@@ -121,6 +198,9 @@ class WellSet(Model, Generic[W], metaclass=abc.ABCMeta):
 
     @property
     def sorted(self: Self) -> Self:
+        """
+        Returns a sorted WellSet.
+        """
         return self.__class__(self._sorted, self._sorted)
 
     @property
@@ -129,12 +209,18 @@ class WellSet(Model, Generic[W], metaclass=abc.ABCMeta):
 
     @property
     def as_single(self: Self) -> Coordinate | None:
+        """
+        Returns the coordinate if the set contains a single well.
+        """
         if len(self._sorted) == 1:
             return self._sorted[0].as_rc
         return None
 
     @property
     def as_row(self: Self) -> NullableInt:
+        """
+        Returns the row if the set forms a single row.
+        """
         w0 = None
         for w in self._sorted:
             if w0 is not None and w.row != w0.row:
@@ -146,6 +232,9 @@ class WellSet(Model, Generic[W], metaclass=abc.ABCMeta):
 
     @property
     def as_col(self: Self) -> NullableInt:
+        """
+        Returns the column if the set forms a single column.
+        """
         w0 = None
         for w in self._sorted:
             if w0 is not None and w.col != w0.col:
@@ -157,18 +246,24 @@ class WellSet(Model, Generic[W], metaclass=abc.ABCMeta):
 
     @property
     def as_sequence(self: Self) -> CoordinatePair | None:
+        """
+        Returns the coordinate pair if the set forms a sequence.
+        """
         w00 = (-1, -1)
         w0 = None
         for w in self._sorted:
             if w0 is None:
                 w00 = w.as_rc
-            if w0 is not None and w.as_index != w0.index + 1:
+            if w0 is not None and w.index != w0.index + 1:
                 return None
             w0 = w
-        return w00, w0.as_rc
+        return CoordinatePair(w00, w0.as_rc)
 
     @property
     def as_block(self: Self) -> CoordinatePair | None:
+        """
+        Returns the coordinate pair if the set forms a block.
+        """
         wells = self._sorted
         w00 = wells[0].row
         w01 = wells[-1].row
@@ -181,11 +276,11 @@ class WellSet(Model, Generic[W], metaclass=abc.ABCMeta):
             for c in range(w10, w11 + 1):
                 if (r, c) not in actual:
                     return None
-        return wells[0].as_rc, wells[-1].as_rc
+        return CoordinatePair(wells[0].as_rc, wells[-1].as_rc)
 
     @classmethod
     def _parse(cls: type[Self], v: str) -> Iterator[W]:
-        match = PATTERN.fullmatch(v)
+        match = REGEX.fullmatch(v)
         if match is None:
             msg = f"'{v}' is not a valid well expression"
             raise RealizedParseError(msg, value=v)
@@ -200,3 +295,7 @@ class WellSet(Model, Generic[W], metaclass=abc.ABCMeta):
             return traversal_range(a, b, cls.well_type)
         msg = f"'{x}' is not a valid range operator"
         raise RealizedParseError(msg, value=v)
+
+    @property
+    def _json_data(self: Self) -> JsonType:
+        return [ well.as_str for well in self]

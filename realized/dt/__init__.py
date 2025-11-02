@@ -9,21 +9,24 @@ __all__ = ["Resolution", "DEFAULT_MIN_RESOLUTION"]
 
 
 class Resolution(enum.StrEnum):
-    SECOND: Self = "second"
-    MILLISECOND: Self = "millisecond"
-    MICROSECOND: Self = "microsecond"
+    SECOND: Self = enum.auto()
+    MICROSECOND: Self = enum.auto()
 
     @classmethod
     def default(cls: type[Self]) -> Self:
         return Resolution.SECOND
 
     @property
+    def abbrev_ascii(self: Self) -> str:
+        return {Resolution.SECOND: "s", Resolution.MICROSECOND: "us"}[self]
+
+    @property
     def abbrev(self: Self) -> str:
-        return {Resolution.SECOND: "s", Resolution.MILLISECOND: "ms", Resolution.MICROSECOND: "us"}[self]
+        return {Resolution.SECOND: "s", Resolution.MICROSECOND: "µs"}[self]
 
     @property
     def decimals(self: Self) -> int:
-        return {Resolution.SECOND: 0, Resolution.MILLISECOND: 3, Resolution.MICROSECOND: 6}[self]
+        return {Resolution.SECOND: 0, Resolution.MICROSECOND: 6}[self]
 
 
 DEFAULT_MIN_RESOLUTION = Resolution.SECOND

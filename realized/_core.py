@@ -16,6 +16,7 @@ ORJSON_OPTS = (
     | orjson.OPT_SERIALIZE_NUMPY
     | orjson.OPT_STRICT_INTEGER  # 53-bit ints for JavaScript compat
     | orjson.OPT_NON_STR_KEYS
+    | orjson.O
 )
 JsonPrimitive = None | bool | int | float | str
 

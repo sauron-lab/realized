@@ -40,11 +40,11 @@ class Interval(Model, Generic[I_co]):
             msg = f"Start zone {self.start.zone} and end zone {self.end.zone} differ"
             raise ZoneMismatchError(msg)
 
-    def __add__(self: Self, delta: Duration | timedelta) -> Self:
-        return self.__class__(self.start + delta, self.end + delta)
+    def __add__(self: Self, delta: Duration) -> Self:
+        return self.__class__(self.start + delta.delta, self.end + delta.delta)
 
-    def __sub__(self: Self, delta: Duration | timedelta) -> Self:
-        return self.__class__(self.start - delta, self.end - delta)
+    def __sub__(self: Self, delta: Duration) -> Self:
+        return self.__class__(self.start - delta.delta, self.end - delta.delta)
 
     @property
     def as_str(self: Self) -> str:
